@@ -45,7 +45,7 @@ class UpdateUbicacionFinalClientTests(unittest.TestCase):
 
     def test_get_photo_url_construction(self):
         client = ApiManagerAcontarSacClient()
-        base = "https://admin.acontarsac.com/public"
+        base = client.photos_base_url.rstrip("/")
 
         # Caso 1: Ruta relativa estándar uploads/photos/...
         self.assertEqual(

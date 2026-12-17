@@ -31,11 +31,17 @@ def main():
     # Detectar ejecutable de PyInstaller
     venv_pyinstaller = os.path.join(base_dir, "venv", "Scripts", "pyinstaller.exe")
     if os.path.exists(venv_pyinstaller):
-        pyinstaller_cmd = venv_pyinstaller
+        cmd_base = [venv_pyinstaller]
     else:
-        pyinstaller_cmd = "pyinstaller"
+        # Verificar si PyInstaller esta instalado en el interprete actual; si no, instalarlo
+        try:
+            import PyInstaller  # noqa: F401
+        except ImportError:
+            print("[*] Instalando PyInstaller en el entorno virtual...")
+            subprocess.run([sys.executable, "-m", "pip", "install", "pyinstaller"], check=True)
+        cmd_base = [sys.executable, "-m", "PyInstaller"]
 
-    print(f"[*] Utilizando PyInstaller: {pyinstaller_cmd}")
+    print(f"[*] Utilizando PyInstaller con: {cmd_base}")
 
     # 2. Respaldo preventivo de la base de datos en dist si ya existe
     dist_db = os.path.join(dist_dir, "db", "orap2022.db")
@@ -55,7 +61,7 @@ def main():
 
     # 4. Ejecutar PyInstaller
     print(f"[*] Compilando con PyInstaller usando '{spec_file}'...")
-    cmd = [pyinstaller_cmd, "--noconfirm", spec_file]
+    cmd = cmd_base + ["--noconfirm", spec_file]
     resultado = subprocess.run(cmd)
 
     if resultado.returncode != 0:
@@ -81,12 +87,13 @@ def main():
         ruta_c = os.path.join(dist_dir, c)
         os.makedirs(ruta_c, exist_ok=True)
 
-    # 6. Base de datos: asegurar que este la mas reciente en dist/AEC/db/orap2022.db
-    src_db = os.path.join(base_dir, "db", "orap2022.db")
-    target_db = os.path.join(dist_dir, "db", "orap2022.db")
-    if os.path.exists(src_db):
-        shutil.copy2(src_db, target_db)
-        print(f"[*] Base de datos sincronizada en: {target_db}")
+    # 6. Base de datos: asegurar que esten las mas recientes en dist/AEC/db/
+    for db_name in ("orap2022.db", "orap_project2.db"):
+        src_db = os.path.join(base_dir, "db", db_name)
+        target_db = os.path.join(dist_dir, "db", db_name)
+        if os.path.exists(src_db):
+            shutil.copy2(src_db, target_db)
+            print(f"[*] Base de datos sincronizada en: {target_db}")
 
     if backup_db and os.path.exists(backup_db):
         try:

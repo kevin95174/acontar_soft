@@ -72,11 +72,18 @@ class Window_report_designer(tk.Toplevel):
         except Exception:
             pass
 
-        self.geometry("1260x800")
-        self.minsize(1100, 700)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        target_w = min(1260, max(820, sw - 40))
+        target_h = min(800, max(460, sh - 70))
+        x = max(0, (sw - target_w) // 2)
+        y = max(0, (sh - target_h) // 2)
+        self.geometry(f"{target_w}x{target_h}+{x}+{y}")
+        self.minsize(min(880, sw - 20), min(450, sh - 50))
         self.configure(bg="#f8fafc")
-        self.transient(parent)
-        self.grab_set()
+        self.resizable(True, True)
+        self.lift()
+        self.focus_set()
 
         # Plantilla y columnas en memoria
         self.template = ReportTemplateManager.get_template(self.valor)
@@ -141,9 +148,11 @@ class Window_report_designer(tk.Toplevel):
         self.update_idletasks()
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
-        x = (sw - w) // 2
-        y = (sh - h) // 2
-        self.geometry(f"{w}x{h}+{x}+{y}")
+        rw = min(w, max(820, sw - 40))
+        rh = min(h, max(460, sh - 70))
+        x = max(0, (sw - rw) // 2)
+        y = max(0, (sh - rh) // 2)
+        self.geometry(f"{rw}x{rh}+{x}+{y}")
 
     def _obtener_datos_muestra(self):
         try:

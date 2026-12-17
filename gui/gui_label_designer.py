@@ -37,8 +37,14 @@ class Window_label_designer(tk.Toplevel):
         except Exception:
             pass
 
-        self.geometry("1200x740")
-        self.minsize(1060, 650)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        target_w = min(1200, max(800, sw - 40))
+        target_h = min(740, max(460, sh - 70))
+        x = max(0, (sw - target_w) // 2)
+        y = max(0, (sh - target_h) // 2)
+        self.geometry(f"{target_w}x{target_h}+{x}+{y}")
+        self.minsize(min(850, sw - 20), min(450, sh - 50))
         self.configure(bg="#f8fafc")
         self.transient(parent)
         self.grab_set()

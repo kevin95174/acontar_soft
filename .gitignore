@@ -25,3 +25,5 @@ labels/
 # Ignorar todos los archivos PDF en cualquier subdirectorio
 *.pdf
 **/*.pdf
+*.rar
+*.db

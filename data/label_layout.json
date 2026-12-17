@@ -23,7 +23,7 @@
             "font_size": 5.5,
             "font_bold": false,
             "align": "left",
-            "sample": "MUNICIPALIDAD PROVINCIAL DE ESPINAR",
+            "sample": "INSTITUTO NACIONAL PENITENCIARIO - ORAP",
             "color_preview": "#e0e7ff"
         },
         "denominacion": {
@@ -43,7 +43,7 @@
             "nombre": "Cód. Patrimonial",
             "visible": true,
             "x_mm": 1.5,
-            "y_mm": 11.0,
+            "y_mm": 13.0,
             "max_width_mm": 26.0,
             "font_size": 8.0,
             "font_bold": true,
@@ -56,13 +56,13 @@
             "nombre": "Oficina / Ubicación",
             "visible": true,
             "x_mm": 1.5,
-            "y_mm": 14.5,
+            "y_mm": 16.0,
             "max_width_mm": 32.5,
             "max_height_mm": 6.5,
             "font_size": 4.0,
             "font_bold": false,
             "align": "left",
-            "sample": "ALMACEN CENTRAL - ADMINISTRACIÓN - OFICINA 101",
+            "sample": "SEDE REGIONAL - ADMINISTRACIÓN - OFICINA 101",
             "color_preview": "#ecfdf5",
             "niveles": [
                 "local",

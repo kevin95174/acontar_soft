@@ -7,6 +7,7 @@ from db.query import (
 	mostrar_personal,
 	guardar_ubicacion_en_servidor,
 	delete_personal,
+	buscar_personnel_por_dni,
 )
 
 class Window_personal(tk.Toplevel):
@@ -78,6 +79,8 @@ class Window_personal(tk.Toplevel):
 
 	def variables(self):
 		self.loc_id = tk.StringVar()
+		self.per_id = tk.StringVar()
+		self.old_dni = tk.StringVar()
 		self.nomb = tk.StringVar()
 		self.aPat = tk.StringVar()
 		self.aMat = tk.StringVar()
@@ -105,12 +108,30 @@ class Window_personal(tk.Toplevel):
 		f_cards = tk.Frame(contenedor, bg="#f8fafc")
 		f_cards.pack(fill="x", pady=(0, 10))
 
-		# Card 1: Datos Personales
-		card_personal = ttk.LabelFrame(f_cards, text=" 👤 Datos del Responsable ", style="Personal.TLabelframe", padding=10)
+		# Card 1: Datos Personales (personnel)
+		card_personal = ttk.LabelFrame(f_cards, text=" 👤 Datos del Responsable (personnel) ", style="Personal.TLabelframe", padding=10)
 		card_personal.pack(side="left", fill="both", expand=True, padx=(0, 8))
 
-		ttk.Label(card_personal, text="Cód. Personal / DNI:").grid(column=0, row=0, padx=6, pady=4, sticky="w")
-		ttk.Entry(card_personal, textvariable=self.dni).grid(column=1, row=0, padx=6, pady=4, sticky="ew")
+		ttk.Label(card_personal, text="Cód. Personal / DNI*:", font=("Segoe UI", 9, "bold")).grid(column=0, row=0, padx=6, pady=4, sticky="w")
+		f_dni_row = tk.Frame(card_personal, bg="#ffffff")
+		f_dni_row.grid(column=1, row=0, padx=6, pady=4, sticky="ew")
+
+		etr_dni = ttk.Entry(f_dni_row, textvariable=self.dni, font=("Segoe UI", 9, "bold"))
+		etr_dni.pack(side="left", fill="x", expand=True)
+		etr_dni.bind("<Return>", lambda _e: self._buscar_por_dni())
+
+		ttk.Button(f_dni_row, text="🔍", width=3, command=self._buscar_por_dni).pack(side="left", padx=(4, 0))
+
+		self.lbl_per_badge = tk.Label(
+			f_dni_row,
+			text="Per: Nuevo",
+			bg="#f1f5f9",
+			fg="#475569",
+			font=("Segoe UI", 8, "bold"),
+			padx=6,
+			pady=2
+		)
+		self.lbl_per_badge.pack(side="left", padx=(6, 0))
 
 		ttk.Label(card_personal, text="Nombres:").grid(column=0, row=1, padx=6, pady=4, sticky="w")
 		ttk.Entry(card_personal, textvariable=self.nomb).grid(column=1, row=1, padx=6, pady=4, sticky="ew")
@@ -276,7 +297,7 @@ class Window_personal(tk.Toplevel):
 
 	def _actualizar_badge_id(self):
 		val_id = self.loc_id.get().strip()
-		if val_id:
+		if val_id and val_id != "None":
 			self.lbl_id_badge.config(
 				text=f"ID: #{val_id}",
 				bg="#dbeafe",
@@ -289,8 +310,43 @@ class Window_personal(tk.Toplevel):
 				fg="#475569"
 			)
 
+		val_per = self.per_id.get().strip()
+		if hasattr(self, "lbl_per_badge"):
+			if val_per and val_per != "None":
+				self.lbl_per_badge.config(
+					text=f"Per: #{val_per}",
+					bg="#dcfce7",
+					fg="#15803d"
+				)
+			else:
+				self.lbl_per_badge.config(
+					text="Per: Nuevo",
+					bg="#f1f5f9",
+					fg="#475569"
+				)
+
+	def _buscar_por_dni(self):
+		"""Busca un registro existente en `personnel` por su `codigo_personal` (DNI) y carga sus datos."""
+		dni_val = self.dni.get().strip()
+		if not dni_val:
+			return
+		row_p = buscar_personnel_por_dni(dni_val)
+		if row_p:
+			self.per_id.set(str(row_p[0]) if row_p[0] is not None else "")
+			self.old_dni.set(str(row_p[1] or ""))
+			self.nomb.set(row_p[2] or "")
+			self.aPat.set(row_p[3] or "")
+			self.aMat.set(row_p[4] or "")
+			if row_p[5] and not self.equipo.get().strip():
+				self.equipo.set(row_p[5])
+			if row_p[6] and not self.oficina.get().strip():
+				self.oficina.set(row_p[6])
+			self._actualizar_badge_id()
+
 	def limpiar_campos(self):
 		self.loc_id.set("")
+		self.per_id.set("")
+		self.old_dni.set("")
 		self.nomb.set("")
 		self.aPat.set("")
 		self.aMat.set("")
@@ -319,12 +375,15 @@ class Window_personal(tk.Toplevel):
 
 	def modificar(self):
 		cod_ubicacion = self.acta.get().strip()
-		if not cod_ubicacion:
-			mb.showwarning(title="Atención", message="Seleccione un registro o ingrese el Código de Ubicación (Ficha / Acta).", parent=self)
+		dni_actual = self.dni.get().strip()
+		if not cod_ubicacion and not dni_actual:
+			mb.showwarning(title="Atención", message="Seleccione un registro o ingrese el Código de Ubicación (Acta) o el Cód. Personal / DNI.", parent=self)
 			self.focus_set()
 			return
 
 		try:
+			loc_id_val = self.loc_id.get().strip()
+			per_id_val = self.per_id.get().strip()
 			resultado = guardar_ubicacion_en_servidor(
 				codigo_ubicacion=cod_ubicacion,
 				local=self.local.get(),
@@ -332,8 +391,8 @@ class Window_personal(tk.Toplevel):
 				oficina=self.oficina.get(),
 				piso=self.piso.get(),
 				direccion=self.direccion.get(),
-				codigo_personal=self.dni.get(),
-				id_ubicacion=self.loc_id.get().strip() or None,
+				codigo_personal=dni_actual,
+				id_ubicacion=(loc_id_val if loc_id_val and loc_id_val != "None" else None),
 				dep=self.dep.get(),
 				prov=self.prov.get(),
 				dist=self.dist.get(),
@@ -342,18 +401,21 @@ class Window_personal(tk.Toplevel):
 				apellido_mat=self.aMat.get(),
 				equi_inv=self.equipo.get(),
 				es_nuevo=False,
+				id_personal=(per_id_val if per_id_val and per_id_val != "None" else None),
+				old_dni=self.old_dni.get().strip() or None,
 			)
 			if resultado.get("success"):
+				self.old_dni.set(dni_actual)
 				self.mostrar()
 				mb.showinfo(
 					title="Acontar S.A.C.",
-					message=resultado.get("message") or "Ubicación actualizada exitosamente",
+					message=resultado.get("message") or "Datos de personal / ubicación actualizados exitosamente",
 					parent=self,
 				)
 			else:
 				mb.showerror(
-					title="Error al actualizar ubicación",
-					message=resultado.get("message") or "No se pudo actualizar la ubicación.",
+					title="Error al actualizar",
+					message=resultado.get("message") or "No se pudo actualizar el registro.",
 					parent=self,
 				)
 			self.focus_set()
@@ -364,8 +426,9 @@ class Window_personal(tk.Toplevel):
 
 	def registrar_nuevo(self):
 		cod_ubicacion = self.acta.get().strip()
-		if not cod_ubicacion:
-			mb.showwarning(title="Atención", message="Ingrese un Código de Ubicación (Ficha / Acta) para registrar.", parent=self)
+		dni_actual = self.dni.get().strip()
+		if not cod_ubicacion and not dni_actual:
+			mb.showwarning(title="Atención", message="Ingrese al menos el Código de Ubicación (Ficha / Acta) o el Cód. Personal / DNI para registrar.", parent=self)
 			self.focus_set()
 			return
 
@@ -377,7 +440,7 @@ class Window_personal(tk.Toplevel):
 				oficina=self.oficina.get(),
 				piso=self.piso.get(),
 				direccion=self.direccion.get(),
-				codigo_personal=self.dni.get(),
+				codigo_personal=dni_actual,
 				id_ubicacion=None,
 				dep=self.dep.get(),
 				prov=self.prov.get(),
@@ -387,19 +450,21 @@ class Window_personal(tk.Toplevel):
 				apellido_mat=self.aMat.get(),
 				equi_inv=self.equipo.get(),
 				es_nuevo=True,
+				id_personal=None,
+				old_dni=None,
 			)
 			if resultado.get("success"):
 				self.mostrar()
 				self.limpiar_campos()
 				mb.showinfo(
 					title="Acontar S.A.C.",
-					message=resultado.get("message") or "Ubicación registrada exitosamente",
+					message=resultado.get("message") or "Registro creado exitosamente",
 					parent=self,
 				)
 			else:
 				mb.showerror(
-					title="Error al registrar ubicación",
-					message=resultado.get("message") or "No se pudo registrar la ubicación.",
+					title="Error al registrar",
+					message=resultado.get("message") or "No se pudo registrar.",
 					parent=self,
 				)
 			self.focus_set()
@@ -457,12 +522,15 @@ class Window_personal(tk.Toplevel):
 		self.local.set(vals[4] if vals[4] is not None else "")
 		self.area.set(vals[5] if vals[5] is not None else "")
 		self.oficina.set(vals[6] if vals[6] is not None else "")
-		self.dni.set(vals[7] if vals[7] is not None else "")
+		dni_val = str(vals[7]) if vals[7] is not None else ""
+		self.dni.set(dni_val)
+		self.old_dni.set(dni_val)
 		self.nomb.set(vals[8] if vals[8] is not None else "")
 		self.aPat.set(vals[9] if vals[9] is not None else "")
 		self.aMat.set(vals[10] if vals[10] is not None else "")
 		self.equipo.set(vals[11] if vals[11] is not None else "")
-		self.loc_id.set(str(vals[12]) if len(vals) > 12 and vals[12] is not None else "")
+		self.loc_id.set(str(vals[12]) if len(vals) > 12 and vals[12] is not None and str(vals[12]) != "None" else "")
 		self.piso.set(str(vals[13]) if len(vals) > 13 and vals[13] is not None else "")
 		self.direccion.set(str(vals[14]) if len(vals) > 14 and vals[14] is not None else "")
+		self.per_id.set(str(vals[15]) if len(vals) > 15 and vals[15] is not None and str(vals[15]) != "None" else "")
 		self._actualizar_badge_id()

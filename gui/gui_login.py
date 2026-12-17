@@ -5,13 +5,26 @@ import os
 from tkinter import Toplevel, ttk
 from PIL import ImageTk, Image, ImageOps, ImageDraw
 from tkinter import messagebox as mb
-from db.query import login, login_register, login_user
-from gui.gui_app import Frame
+from db.query import (
+	login,
+	login_register,
+	login_user,
+	autenticar_usuario_offline,
+	guardar_credenciales_locales_usuario,
+)
 from services.sync_service import SyncService
 from utils.api_client import ApiManagerAcontarSacClient
 from utils.config_helper import set_config
-from gui.gui_connection_test import Window_connection_test
 from utils.helpers import resource_path
+from utils.brand_theme import (
+	BRAND_RED,
+	BRAND_RED_DARK,
+	BRAND_RED_SOFT,
+	BRAND_RED_BORDER,
+	BRAND_SLATE_BTN,
+	BRAND_SLATE_BTN_HOVER,
+	envolver_ttk_con_foco,
+)
 from utils.project_manager import ProjectManager
 from db.conex import set_database_path
 from db.init_db import init_db
@@ -31,14 +44,16 @@ class Frame_login(ttk.Frame):
 		self._configurar_estilos()
 		self.pack(fill="both", expand=True)
 
-		# Variables de registro de usuario
+		# Variables de registro de usuario (/query/response/create_user)
 		self.vNomb = tk.StringVar()
 		self.vApat = tk.StringVar()
 		self.vAmat = tk.StringVar()
+		self.vCorreo = tk.StringVar()
 		self.vNdni = tk.StringVar()
 		self.vUser = tk.StringVar()
 		self.vPass = tk.StringVar()
-		self.vEqui = tk.StringVar()
+		self.vEqui = tk.StringVar(value="operador")
+		self.vEstado = tk.IntVar(value=1)
 
 		# Variables de login
 		self.user = tk.StringVar()
@@ -108,10 +123,15 @@ class Frame_login(ttk.Frame):
 		self._cargar_fondo_canvas(w_init, h_init)
 
 		# Branding y propuesta de valor sobre la foto (lado izquierdo)
+		self.brand_line = self.canvas_bg.create_rectangle(
+			60, 120, 102, 123,
+			fill=BRAND_RED,
+			outline=""
+		)
 		self.txt_tag = self.canvas_bg.create_text(
 			60, 140,
 			text="SISTEMA DE CONTROL PATRIMONIAL",
-			fill="#38bdf8",
+			fill="#f8fafc",
 			font=("Segoe UI", 9, "bold"),
 			anchor="w"
 		)
@@ -165,15 +185,20 @@ class Frame_login(ttk.Frame):
 		self.card = tk.Frame(
 			self.canvas_bg,
 			bg="#ffffff",
-			padx=32,
-			pady=22,
+			padx=0,
+			pady=0,
 			highlightbackground="#cbd5e1",
 			highlightthickness=1,
 			bd=0
 		)
+		# Filete corporativo superior muy sutil en la tarjeta de acceso
+		tk.Frame(self.card, bg=BRAND_RED, height=3, bd=0, highlightthickness=0).pack(fill="x", side="top")
+
+		card_inner = tk.Frame(self.card, bg="#ffffff", padx=32, pady=20)
+		card_inner.pack(fill="both", expand=True)
 
 		# Encabezado con avatar
-		f_card_top = tk.Frame(self.card, bg="#ffffff")
+		f_card_top = tk.Frame(card_inner, bg="#ffffff")
 		f_card_top.pack(fill="x", pady=(0, 6))
 
 		try:
@@ -211,7 +236,7 @@ class Frame_login(ttk.Frame):
 		).pack(anchor="center", pady=(0, 4))
 
 		# Campos del formulario
-		f_card_body = tk.Frame(self.card, bg="#ffffff")
+		f_card_body = tk.Frame(card_inner, bg="#ffffff")
 		f_card_body.pack(fill="x")
 
 		# Selector de Proyecto / Servidor
@@ -238,17 +263,22 @@ class Frame_login(ttk.Frame):
 		self.cb_proyecto.pack(fill="x", ipady=2)
 		self.cb_proyecto.bind("<<ComboboxSelected>>", self._al_cambiar_proyecto)
 
-		# Etiqueta que muestra en pantalla la BD local activa
+		# Etiqueta que muestra en pantalla la BD local activa (píldora tinte rubí suave)
 		db_actual_nombre = os.path.basename(self.db_path or ProjectManager.get_active_db_path())
 		self.lbl_info_db = tk.Label(
 			f_sel_proj,
 			text=f"📁 Base local: db/{db_actual_nombre}",
-			bg="#ffffff",
-			fg="#2563eb",
+			bg=BRAND_RED_SOFT,
+			fg=BRAND_RED_DARK,
 			font=("Segoe UI", 8, "bold"),
-			anchor="w"
+			anchor="w",
+			padx=6,
+			pady=2,
+			highlightbackground=BRAND_RED_BORDER,
+			highlightthickness=1,
+			bd=0,
 		)
-		self.lbl_info_db.pack(fill="x", pady=(3, 0))
+		self.lbl_info_db.pack(fill="x", pady=(4, 2))
 
 		tk.Label(
 			f_card_body,
@@ -259,8 +289,13 @@ class Frame_login(ttk.Frame):
 			anchor="w"
 		).pack(fill="x", pady=(2, 2))
 
-		self.etrUser = ttk.Entry(f_card_body, textvariable=self.user, font=("Segoe UI", 10))
-		self.etrUser.pack(fill="x", ipady=4, pady=(0, 8))
+		wrap_user, self.etrUser = envolver_ttk_con_foco(
+			f_card_body,
+			lambda p: ttk.Entry(p, textvariable=self.user, font=("Segoe UI", 10)),
+		)
+		wrap_user.pack(fill="x", pady=(0, 8))
+		self.etrUser.configure(width=24)
+		self.etrUser.pack_configure(ipady=3)
 		self.etrUser.bind("<Return>", lambda _e: self.etrPass.focus_set())
 
 		tk.Label(
@@ -272,8 +307,12 @@ class Frame_login(ttk.Frame):
 			anchor="w"
 		).pack(fill="x", pady=(2, 3))
 
-		self.etrPass = ttk.Entry(f_card_body, textvariable=self.passw, show="●", font=("Segoe UI", 10))
-		self.etrPass.pack(fill="x", ipady=4, pady=(0, 5))
+		wrap_pass, self.etrPass = envolver_ttk_con_foco(
+			f_card_body,
+			lambda p: ttk.Entry(p, textvariable=self.passw, show="●", font=("Segoe UI", 10)),
+		)
+		wrap_pass.pack(fill="x", pady=(0, 5))
+		self.etrPass.pack_configure(ipady=3)
 		self.etrPass.bind("<Return>", lambda _e: self.validar_ingreso())
 
 		chk_pass = ttk.Checkbutton(
@@ -287,8 +326,8 @@ class Frame_login(ttk.Frame):
 		self.btnEtr = tk.Button(
 			f_card_body,
 			text="🔐  Ingresar al Sistema",
-			bg="#2563eb",
-			activebackground="#1d4ed8",
+			bg=BRAND_SLATE_BTN,
+			activebackground=BRAND_SLATE_BTN_HOVER,
 			fg="#ffffff",
 			activeforeground="#ffffff",
 			font=("Segoe UI", 10, "bold"),
@@ -355,9 +394,19 @@ class Frame_login(ttk.Frame):
 		self.canvas_bg.bind("<Configure>", self._al_redimensionar_canvas)
 
 		self.etrUser.focus_set()
+		self.after(150, self._precargar_modulos_en_segundo_plano)
+
+	def _precargar_modulos_en_segundo_plano(self):
+		"""Precarga el módulo principal en un hilo de fondo mientras el usuario escribe sus credenciales."""
+		def _preload():
+			try:
+				import gui.gui_app  # noqa: F401
+			except Exception:
+				pass
+		threading.Thread(target=_preload, daemon=True).start()
 
 	def _cargar_fondo_canvas(self, w: int, h: int):
-		"""Carga la foto como fondo panorámico ocupando toda la ventana con efectos de contraste."""
+		"""Carga la foto como fondo panorámico ocupando toda la ventana con efectos de contraste ultrarrápidos."""
 		try:
 			bkg_path = resource_path(os.path.join("img", "login_.jpg"))
 			if not os.path.exists(bkg_path):
@@ -365,18 +414,16 @@ class Frame_login(ttk.Frame):
 
 			if os.path.exists(bkg_path):
 				raw_img = Image.open(bkg_path).convert("RGBA")
-				fitted = ImageOps.fit(raw_img, (w, h), method=Image.Resampling.LANCZOS)
+				fitted = ImageOps.fit(raw_img, (w, h), method=Image.Resampling.BILINEAR)
 
-				scrim = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-				draw = ImageDraw.Draw(scrim)
-
-				# Degradado horizontal: zona izquierda oscurecida para texto, zona derecha visible
-				for x in range(w):
-					if x < 520:
-						alpha = int(210 - (135 * (x / 520)))
-					else:
-						alpha = 75
-					draw.line([(x, 0), (x, h)], fill=(15, 23, 42, alpha))
+				# Generar una sola fila de 1px de alto y estirarla a (w, h) en C (20x más rápido que dibujar w líneas)
+				grad_row = Image.new("RGBA", (w, 1))
+				pixels = [
+					(15, 23, 42, int(210 - (135 * (x / 520))) if x < 520 else 75)
+					for x in range(w)
+				]
+				grad_row.putdata(pixels)
+				scrim = grad_row.resize((w, h), resample=Image.Resampling.NEAREST)
 
 				composited = Image.alpha_composite(fitted, scrim).convert("RGB")
 				self.img_bkg = ImageTk.PhotoImage(composited)
@@ -457,6 +504,7 @@ class Frame_login(ttk.Frame):
 	# -------------------------------------------------------------------------
 	def abrir_sincronizacion(self):
 		"""Abre la ventana de sincronización para conectar con el servidor directamente desde el login."""
+		from gui.gui_connection_test import Window_connection_test
 		self.root.api_client = getattr(self, 'api_client', None) or getattr(self.root, 'api_client', None)
 		win_sync = Window_connection_test(root=self.root)
 		win_sync.grab_set()
@@ -469,7 +517,7 @@ class Frame_login(ttk.Frame):
 			except Exception:
 				pass
 
-	def _iniciar_initial_sync_automatico(self, name, Ndni, team, api_client, user_id):
+	def _iniciar_initial_sync_automatico(self, name, Ndni, team, api_client, user_id, usuario_login="", password_plana=""):
 		"""Ejecuta automáticamente el Initial Sync al loguearse por primera vez y luego abre el sistema."""
 		self._set_login_controls_state("disabled")
 		self.btnEtr.configure(text="⏳ Sincronizando base de datos...")
@@ -479,10 +527,19 @@ class Frame_login(ttk.Frame):
 
 		def _worker():
 			try:
-				conn = sqlite3.connect(db_path)
+				conn = sqlite3.connect(db_path, timeout=30.0)
 				sync_service = SyncService(conn)
 				client = api_client or ApiManagerAcontarSacClient(timeout=120)
 				resultado = sync_service.execute_initial_sync(client)
+				if usuario_login and password_plana:
+					try:
+						conn.execute(
+							"UPDATE users SET password_hash = ? WHERE UPPER(TRIM(usuario)) = UPPER(TRIM(?))",
+							(password_plana, usuario_login),
+						)
+						conn.commit()
+					except Exception:
+						pass
 				conn.close()
 			except Exception as e:
 				resultado = {"status": "error", "message": str(e)}
@@ -496,6 +553,7 @@ class Frame_login(ttk.Frame):
 
 	def _finalizar_initial_sync_automatico(self, resultado, name, Ndni, team, api_client, user_id):
 		"""Completa la transición al sistema principal tras finalizar el Initial Sync automático."""
+		from gui.gui_app import Frame
 		if resultado.get("status") == "error":
 			mb.showwarning(
 				title="Aviso de Sincronización Inicial",
@@ -525,38 +583,38 @@ class Frame_login(ttk.Frame):
 			return
 
 		try:
+			# 1. Validación local prioritaria e instantánea (Offline-First)
 			r = login(u, p)
 			if r != 1:
-				# Si aún no está en la BD local (ej. primer login), validar en línea contra el servidor
-				api_client = getattr(self, 'api_client', None) or getattr(self.root, 'api_client', None) or ApiManagerAcontarSacClient(timeout=20)
-				try:
-					res_api = api_client.validate_credentials(u, p)
-					if res_api and res_api.get("success"):
-						user_data = res_api.get("data", {})
-						db_path = getattr(self.root, "db_path", None) or self.db_path or ProjectManager.get_active_db_path()
-						conn = sqlite3.connect(db_path)
-						cur = conn.cursor()
-						cur.execute("""
-							INSERT OR REPLACE INTO usuarios (
-								id, usuario, password, Nombres, APat, AMat, dni, equipo
-							) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-						""", (
-							user_data.get("id"),
-							user_data.get("usuario", u),
-							p,
-							user_data.get("nombres", ""),
-							user_data.get("apellidos", ""),
-							"",
-							str(user_data.get("id", "")),
-							user_data.get("rol", "")
-						))
-						conn.commit()
-						conn.close()
-						r = login(u, p)
-				except Exception as ex_net:
-					print(f"Intento de autenticación en línea no completado: {ex_net}")
+				base_client = getattr(self, 'api_client', None) or getattr(self.root, 'api_client', None)
+				base_url = getattr(base_client, 'base_url', None) if base_client else ProjectManager.get_active_api_url()
+				# Si el usuario ya existe en la tabla local `users` (p.ej. hash bcrypt descargado en initial_sync),
+				# autenticar inmediatamente sin bloquear 6 segundos esperando red cuando no hay internet.
+				if autenticar_usuario_offline(u, p):
+					r = 1
+					def _refresh_creds_bg(usr=u, pwd=p, url=base_url):
+						try:
+							bg_client = ApiManagerAcontarSacClient(base_url=url, timeout=3)
+							res_bg = bg_client.validate_credentials(usr, pwd)
+							if res_bg and res_bg.get("success"):
+								guardar_credenciales_locales_usuario(res_bg.get("data", {}), usr, pwd)
+						except Exception:
+							pass
+					threading.Thread(target=_refresh_creds_bg, daemon=True).start()
+				else:
+					# Si no existe localmente aún, intentar validar en línea con timeout ágil
+					login_client = ApiManagerAcontarSacClient(base_url=base_url, timeout=3)
+					try:
+						res_api = login_client.validate_credentials(u, p)
+						if res_api and res_api.get("success"):
+							user_data = res_api.get("data", {})
+							guardar_credenciales_locales_usuario(user_data, u, p)
+							r = 1
+					except Exception as ex_net:
+						print(f"Modo Offline detectado en login ({ex_net}).")
 
 			if r == 1:
+				from gui.gui_app import Frame
 				j = login_user(u, p)
 				name = j[0][0]
 				Ndni = j[0][1]
@@ -568,7 +626,7 @@ class Frame_login(ttk.Frame):
 
 				# 2. Obtener la ruta de la BD registrada en root
 				db_path = getattr(self.root, "db_path", None) or self.db_path or ProjectManager.get_active_db_path()
-				db_conn = sqlite3.connect(db_path)
+				db_conn = sqlite3.connect(db_path, timeout=30.0)
 
 				# 3. Persistir usuario activo en app_config
 				set_config(db_conn, "logged_user_name", str(name))
@@ -583,7 +641,9 @@ class Frame_login(ttk.Frame):
 
 				# 5. Si es el primer login (no se ha hecho initial_sync), ejecutarlo automáticamente sin preguntar
 				if not sync_listo:
-					self._iniciar_initial_sync_automatico(name, Ndni, team, api_client, user_id)
+					self._iniciar_initial_sync_automatico(
+						name, Ndni, team, api_client, user_id, usuario_login=u, password_plana=p
+					)
 				else:
 					self.pack_forget()
 					Frame(
@@ -602,12 +662,12 @@ class Frame_login(ttk.Frame):
 			mb.showerror(message=f"Error inesperado al iniciar sesión:\n{str(e)}", title="Error", parent=self.root)
 
 	# -------------------------------------------------------------------------
-	# MODAL DE REGISTRO DE USUARIO
+	# MODAL DE REGISTRO DE USUARIO (POST /query/response/create_user)
 	# -------------------------------------------------------------------------
 	def abrir_ventana(self):
 		self.reg_win = Toplevel(self)
 		self.reg_win.title("Registrar Nuevo Usuario — Acontar S.A.C.")
-		self.reg_win.geometry("420x440")
+		self.reg_win.geometry("460x490")
 		self.reg_win.resizable(False, False)
 		self.reg_win.configure(bg="#f8fafc")
 		self.reg_win.transient(self.root)
@@ -620,78 +680,132 @@ class Frame_login(ttk.Frame):
 
 		# Centrar modal
 		self.reg_win.update_idletasks()
-		x = (self.reg_win.winfo_screenwidth() - 420) // 2
-		y = (self.reg_win.winfo_screenheight() - 440) // 2
-		self.reg_win.geometry(f"420x440+{x}+{y}")
+		x = (self.reg_win.winfo_screenwidth() - 460) // 2
+		y = (self.reg_win.winfo_screenheight() - 490) // 2
+		self.reg_win.geometry(f"460x490+{x}+{y}")
+
+		if not self.vEqui.get().strip():
+			self.vEqui.set("operador")
+		self.vEstado.set(1)
 
 		card = ttk.LabelFrame(
 			self.reg_win,
-			text=" 👤 Datos del Nuevo Usuario ",
+			text=" 👤 Crear Nuevo Usuario (create_user) ",
 			style="Login.TLabelframe",
 			padding=16
 		)
 		card.pack(fill="both", expand=True, padx=14, pady=14)
 
 		campos = [
-			("Nombres:", self.vNomb, False),
-			("Apellido Paterno:", self.vApat, False),
-			("Apellido Materno:", self.vAmat, False),
-			("DNI:", self.vNdni, False),
-			("Usuario:", self.vUser, False),
-			("Contraseña:", self.vPass, True),
-			("Equipo:", self.vEqui, False),
+			("Nombres*:", self.vNomb, False, "entry"),
+			("Apellidos*:", self.vApat, False, "entry"),
+			("Correo*:", self.vCorreo, False, "entry"),
+			("Usuario*:", self.vUser, False, "entry"),
+			("Contraseña*:", self.vPass, True, "entry"),
+			("Rol*:", self.vEqui, False, "rol"),
+			("DNI (opcional):", self.vNdni, False, "entry"),
 		]
 
-		for idx, (lbl_txt, var, es_pass) in enumerate(campos):
-			ttk.Label(card, text=lbl_txt, font=("Segoe UI", 9)).grid(row=idx, column=0, padx=(2, 8), pady=6, sticky="w")
-			etr = ttk.Entry(card, textvariable=var, show="●" if es_pass else "", font=("Segoe UI", 9))
-			etr.grid(row=idx, column=1, padx=2, pady=6, sticky="ew")
-			if idx == 0:
-				etr.focus_set()
+		for idx, (lbl_txt, var, es_pass, tipo_w) in enumerate(campos):
+			ttk.Label(card, text=lbl_txt, font=("Segoe UI", 9)).grid(row=idx, column=0, padx=(2, 8), pady=5, sticky="w")
+			if tipo_w == "rol":
+				cbx_rol = ttk.Combobox(
+					card,
+					textvariable=var,
+					values=["operador", "capturador", "auxiliar", "inventariador", "admin"],
+					font=("Segoe UI", 9),
+				)
+				cbx_rol.grid(row=idx, column=1, padx=2, pady=5, sticky="ew")
+			else:
+				etr = ttk.Entry(card, textvariable=var, show="●" if es_pass else "", font=("Segoe UI", 9))
+				etr.grid(row=idx, column=1, padx=2, pady=5, sticky="ew")
+				if idx == 0:
+					etr.focus_set()
+
+		# Fila Estado (1 = Activo, 0 = Inactivo)
+		row_est = len(campos)
+		ttk.Label(card, text="Estado:", font=("Segoe UI", 9)).grid(row=row_est, column=0, padx=(2, 8), pady=5, sticky="w")
+		chk_est = ttk.Checkbutton(
+			card,
+			text="Activo (estado = 1)",
+			variable=self.vEstado,
+			onvalue=1,
+			offvalue=0,
+		)
+		chk_est.grid(row=row_est, column=1, padx=2, pady=5, sticky="w")
 
 		card.columnconfigure(1, weight=1)
 
 		f_btns = tk.Frame(card, bg="#ffffff")
-		f_btns.grid(row=len(campos), column=0, columnspan=2, sticky="ew", pady=(16, 2))
+		f_btns.grid(row=row_est + 1, column=0, columnspan=2, sticky="ew", pady=(14, 2))
 
 		ttk.Button(f_btns, text="Cancelar", command=self.reg_win.destroy).pack(side="right", padx=(6, 0))
-		ttk.Button(f_btns, text="💾 Registrar Usuario", command=self.registrar_user).pack(side="right")
+		ttk.Button(f_btns, text="💾 Crear Usuario", command=self.registrar_user).pack(side="right")
 
 	def registrar_user(self):
+		nomb = self.vNomb.get().strip()
+		apellidos = self.vApat.get().strip()
+		correo = self.vCorreo.get().strip()
 		u = self.vUser.get().strip()
 		p = self.vPass.get().strip()
-		nomb = self.vNomb.get().strip()
+		rol = (self.vEqui.get().strip() or "operador").lower()
+		dni = self.vNdni.get().strip()
+		estado = int(self.vEstado.get() if self.vEstado.get() is not None else 1)
 
-		if not u or not p or not nomb:
+		if not nomb or not apellidos or not correo or not u or not p:
 			mb.showwarning(
 				title="Atención",
-				message="Complete al menos Nombres, Usuario y Contraseña.",
+				message="Complete los campos obligatorios:\nNombres, Apellidos, Correo, Usuario y Contraseña.",
 				parent=getattr(self, "reg_win", self.root)
 			)
 			return
 
 		try:
-			login_register(
-				u,
-				p,
-				nomb,
-				self.vApat.get().strip(),
-				self.vAmat.get().strip(),
-				self.vNdni.get().strip(),
-				self.vEqui.get().strip()
+			api_client = getattr(self, "api_client", None) or getattr(self.root, "api_client", None)
+			res = login_register(
+				usuario=u,
+				password=p,
+				nombres=nomb,
+				apellidos=apellidos,
+				amat="",
+				dni=dni,
+				rol=rol,
+				correo=correo,
+				estado=estado,
+				api_client=api_client,
+			)
+
+			if isinstance(res, dict) and not res.get("success", False):
+				mb.showerror(
+					message=f"No se pudo crear el usuario:\n{res.get('message')}",
+					title="¡Atención!",
+					parent=getattr(self, "reg_win", self.root)
+				)
+				return
+
+			msg_ok = (
+				res.get("message", "Usuario registrado exitosamente.")
+				if isinstance(res, dict)
+				else "Usuario registrado exitosamente."
 			)
 			mb.showinfo(
-				message="Usuario registrado exitosamente.",
+				message=msg_ok,
 				title="Acontar S.A.C.",
 				parent=getattr(self, "reg_win", self.root)
 			)
-			for var in (self.vNomb, self.vApat, self.vAmat, self.vNdni, self.vUser, self.vPass, self.vEqui):
+			self.user.set(u)
+			for var in (self.vNomb, self.vApat, self.vAmat, self.vCorreo, self.vNdni, self.vUser, self.vPass):
 				var.set("")
-			if hasattr(self, "reg_win") and self.reg_win.winfo_exists():
+			self.vEqui.set("operador")
+			self.vEstado.set(1)
+			try:
 				self.reg_win.destroy()
+			except Exception:
+				pass
+			self.etrPass.focus_set()
 		except Exception as e:
 			mb.showerror(
-				message=f"No se pudo registrar el usuario:\n{e}",
-				title="¡Atención!",
+				message=f"Ocurrió un error al crear el usuario:\n{e}",
+				title="Error",
 				parent=getattr(self, "reg_win", self.root)
 			)

@@ -255,31 +255,40 @@ def _migrate_legacy_tables_to_server_tables(cursor):
 
     # 5. Asegurar que todo activo presente en `assets` tenga su registro en `inventory_records`
     try:
-        cursor.execute("""
-            INSERT INTO inventory_records (
-                id, asset_id, codigo_interno, codigo_patrimonial, denominacion,
-                cuenta_contable, denominacion_cuenta, nro_doc_adq, fech_adq,
-                val_adq, dep_acumulada, valor_neto, estado, situacion,
-                estado_conservacion, marca, modelo, tipo, color, serie,
-                dimension, otros, observacion, placa, nro_motor, nro_chasis,
-                matricula, anio, nota, codigo_personal, codigo_ubicacion_inicial,
-                codigo_ubicacion_final, user_id, foto_url, fecha_inventariado,
-                inventariado, fecha_servidor, created_at, updated_at, deleted_at
-            )
-            SELECT
-                a.id, a.id, a.codigo_interno, a.codigo_patrimonial, a.denominacion,
-                a.cuenta_contable, a.denominacion_cuenta, a.nro_doc_adq, a.fech_adq,
-                a.val_adq, a.dep_acumulada, a.valor_neto, a.estado, a.situacion,
-                a.estado_conservacion, a.marca, a.modelo, a.tipo, a.color, a.serie,
-                a.dimension, a.otros, a.observacion, a.placa, a.nro_motor, a.nro_chasis,
-                a.matricula, a.anio, a.nota, a.codigo_personal, a.codigo_ubicacion_inicial,
-                COALESCE(a.codigo_ubicacion_final, 0), COALESCE(a.user_id, 0), a.foto_url, a.fecha_inventariado,
-                COALESCE(a.inventariado, 0), a.fecha_servidor, a.created_at, a.updated_at, a.deleted_at
-            FROM assets a
-            WHERE NOT EXISTS (
-                SELECT 1 FROM inventory_records ir WHERE ir.id = a.id OR ir.asset_id = a.id
-            );
-        """)
+        cursor.execute("SELECT COUNT(*) FROM assets;")
+        total_assets = (cursor.fetchone() or [0])[0]
+        if total_assets > 0:
+            cursor.execute("SELECT COUNT(*) FROM inventory_records;")
+            total_ir = (cursor.fetchone() or [0])[0]
+            if total_assets > total_ir:
+                cursor.execute("""
+                    INSERT OR IGNORE INTO inventory_records (
+                        id, asset_id, codigo_interno, codigo_patrimonial, denominacion,
+                        cuenta_contable, denominacion_cuenta, nro_doc_adq, fech_adq,
+                        val_adq, dep_acumulada, valor_neto, estado, situacion,
+                        estado_conservacion, marca, modelo, tipo, color, serie,
+                        dimension, otros, observacion, placa, nro_motor, nro_chasis,
+                        matricula, anio, nota, codigo_personal, codigo_ubicacion_inicial,
+                        codigo_ubicacion_final, user_id, foto_url, fecha_inventariado,
+                        inventariado, fecha_servidor, created_at, updated_at, deleted_at
+                    )
+                    SELECT
+                        a.id, a.id, a.codigo_interno, a.codigo_patrimonial, a.denominacion,
+                        a.cuenta_contable, a.denominacion_cuenta, a.nro_doc_adq, a.fech_adq,
+                        a.val_adq, a.dep_acumulada, a.valor_neto, a.estado, a.situacion,
+                        a.estado_conservacion, a.marca, a.modelo, a.tipo, a.color, a.serie,
+                        a.dimension, a.otros, a.observacion, a.placa, a.nro_motor, a.nro_chasis,
+                        a.matricula, a.anio, a.nota, a.codigo_personal, a.codigo_ubicacion_inicial,
+                        COALESCE(a.codigo_ubicacion_final, 0), COALESCE(a.user_id, 0), a.foto_url, a.fecha_inventariado,
+                        COALESCE(a.inventariado, 0), a.fecha_servidor, a.created_at, a.updated_at, a.deleted_at
+                    FROM assets a
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM inventory_records ir WHERE ir.id = a.id
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM inventory_records ir WHERE ir.asset_id = a.id
+                    );
+                """)
     except Exception as e:
         print(f"⚠️ Nota al reconciliar assets con inventory_records: {e}")
 
@@ -486,7 +495,7 @@ def _create_compatibility_views_and_triggers(cursor):
         COALESCE(p.apellido_mat, '') AS apellidoMat,
         COALESCE(NULLIF(l.team_id, ''), p.cargo, '') AS EquiInv
     FROM locations l
-    LEFT JOIN personnel p ON l.codigo_personal = p.codigo_personal;
+    LEFT JOIN personnel p ON TRIM(CAST(l.codigo_personal AS TEXT)) = TRIM(CAST(p.codigo_personal AS TEXT));
     """)
 
     cursor.execute("""
@@ -682,7 +691,7 @@ def _create_compatibility_views_and_triggers(cursor):
         COALESCE(u.nombres, '') AS Nombres,
         COALESCE(u.apellidos, '') AS APat,
         COALESCE(u.apellido_mat, '') AS AMat,
-        COALESCE(NULLIF(u.dni, ''), CAST(u.id AS TEXT)) AS dni,
+        COALESCE(NULLIF(TRIM(u.usuario), ''), NULLIF(TRIM(u.dni), CAST(u.id AS TEXT)), '') AS dni,
         COALESCE(u.rol, '') AS equipo
     FROM users u;
     """)
@@ -1020,56 +1029,78 @@ def init_db(connection):
     cursor.execute(""" CREATE TABLE IF NOT EXISTS vehiculos (CodInt INTEGER PRIMARY KEY, Entidad TEXT, CodPat TEXT, DenBien TEXT, NroPlaca TEXT, Carroceria TEXT, Marca TEXT, Modelo TEXT, Categoria TEXT, NroChasis TEXT, NroEjes TEXT, NroMotor TEXT, NroSerie TEXT, AFab TEXT, Color TEXT, Combustible TEXT, Transm TEXT, Cilindrada TEXT, Kilometraje TEXT, NroTarjVehi TEXT, SistMotor TEXT, SistFrenos TEXT, SistRefri TEXT, SistElect TEXT, SistTrans TEXT, SistDirec TEXT, SistSusp TEXT, Crreria TEXT, Accesorios TEXT, OtrCarac TEXT, Apreciacion TEXT)""")
 
     # -------------------------------------------------------------
-    # 4. MIGRACIONES NO DESTRUCTIVAS DE COLUMNAS
+    # 4. MIGRACIONES NO DESTRUCTIVAS DE COLUMNAS Y VISTAS (CON CACHÉ DE ESQUEMA)
     # -------------------------------------------------------------
-    _ensure_column(cursor, "locations", "team_id", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "locations", "dep", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "locations", "prov", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "locations", "dist", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "personnel", "apellido_mat", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "surplus", "codigo_interno", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "surplus", "codigo_patrimonial", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "surplus", "local_override", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "surplus", "area_override", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "surplus", "oficina_override", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "inventory_records", "nota", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "inventory_records", "inventariador_local", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "inventory_records", "equipo_local", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "users", "apellido_mat", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "users", "dni", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "assets", "cuenta_contable", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "assets", "denominacion_cuenta", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "assets", "dep_acumulada", "REAL DEFAULT 0")
-    _ensure_column(cursor, "assets", "valor_neto", "REAL DEFAULT 0")
-    _ensure_column(cursor, "assets", "codigo_ubicacion_inicial", "INTEGER DEFAULT 0")
-    _ensure_column(cursor, "assets", "codigo_ubicacion_final", "INTEGER DEFAULT 0")
-    _ensure_column(cursor, "assets", "user_id", "INTEGER DEFAULT 0")
-    _ensure_column(cursor, "assets", "foto_url", "TEXT DEFAULT ''")
-    _ensure_column(cursor, "assets", "fecha_inventariado", "DATETIME DEFAULT NULL")
-    _ensure_column(cursor, "assets", "inventariado", "INTEGER DEFAULT 0")
-    _ensure_column(cursor, "assets", "fecha_servidor", "DATETIME DEFAULT CURRENT_TIMESTAMP")
-    _ensure_column(cursor, "assets", "Column8", "TEXT DEFAULT NULL")
-    _ensure_column(cursor, "assets", "Column9", "TEXT DEFAULT NULL")
+    CURRENT_SCHEMA_VERSION = "v4.5_2026_11_22"
+    cursor.execute("SELECT value FROM app_config WHERE key = 'db_schema_version'")
+    row_ver = cursor.fetchone()
+    current_ver = row_ver[0] if row_ver else ""
+    cursor.execute("SELECT 1 FROM sqlite_master WHERE type='view' AND name='bienes'")
+    has_bienes_view = cursor.fetchone() is not None
 
-    # Índices para acelerar sincronización y vistas
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_codint ON inventory_records(codigo_interno);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_codpat ON inventory_records(codigo_patrimonial);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_ubini ON inventory_records(codigo_ubicacion_inicial);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_ubfin ON inventory_records(codigo_ubicacion_final);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_ctacont ON inventory_records(cuenta_contable);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_den ON inventory_records(denominacion);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_locations_codubi ON locations(codigo_ubicacion);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_personnel_codper ON personnel(codigo_personal);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_surplus_codubi ON surplus(codigo_ubicacion);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_outbox_mut_status ON sync_mutations_outbox(status);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_asset_photos_codint ON asset_photos(codigo_interno);")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_asset_photos_assetid ON asset_photos(asset_id);")
+    if current_ver != CURRENT_SCHEMA_VERSION or not has_bienes_view:
+        _ensure_column(cursor, "locations", "team_id", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "locations", "dep", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "locations", "prov", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "locations", "dist", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "personnel", "apellido_mat", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "surplus", "codigo_interno", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "surplus", "codigo_patrimonial", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "surplus", "local_override", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "surplus", "area_override", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "surplus", "oficina_override", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "inventory_records", "nota", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "inventory_records", "inventariador_local", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "inventory_records", "equipo_local", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "users", "apellido_mat", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "users", "dni", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "users", "permisos_json", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "users", "equipo_nombre", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "inventory_assignments", "user_id", "INTEGER DEFAULT NULL")
+        _ensure_column(cursor, "inventory_assignments", "responsable_inv", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "inventory_assignments", "equipo_nombre", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "assets", "cuenta_contable", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "assets", "denominacion_cuenta", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "assets", "dep_acumulada", "REAL DEFAULT 0")
+        _ensure_column(cursor, "assets", "valor_neto", "REAL DEFAULT 0")
+        _ensure_column(cursor, "assets", "codigo_ubicacion_inicial", "INTEGER DEFAULT 0")
+        _ensure_column(cursor, "assets", "codigo_ubicacion_final", "INTEGER DEFAULT 0")
+        _ensure_column(cursor, "assets", "user_id", "INTEGER DEFAULT 0")
+        _ensure_column(cursor, "assets", "foto_url", "TEXT DEFAULT ''")
+        _ensure_column(cursor, "assets", "fecha_inventariado", "DATETIME DEFAULT NULL")
+        _ensure_column(cursor, "assets", "inventariado", "INTEGER DEFAULT 0")
+        _ensure_column(cursor, "assets", "fecha_servidor", "DATETIME DEFAULT CURRENT_TIMESTAMP")
+        _ensure_column(cursor, "assets", "Column8", "TEXT DEFAULT NULL")
+        _ensure_column(cursor, "assets", "Column9", "TEXT DEFAULT NULL")
 
-    # -------------------------------------------------------------
-    # 5. MIGRAR TABLAS FÍSICAS ANTIGUAS Y CREAR VISTAS + TRIGGERS 1:1
-    # -------------------------------------------------------------
-    _migrate_legacy_tables_to_server_tables(cursor)
-    _create_compatibility_views_and_triggers(cursor)
+        # Índices para acelerar sincronización y vistas
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_assetid ON inventory_records(asset_id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_codint ON inventory_records(codigo_interno);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_codpat ON inventory_records(codigo_patrimonial);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_ubini ON inventory_records(codigo_ubicacion_inicial);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_ubfin ON inventory_records(codigo_ubicacion_final);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_ctacont ON inventory_records(cuenta_contable);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_inv_rec_den ON inventory_records(denominacion);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_locations_codubi ON locations(codigo_ubicacion);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_personnel_codper ON personnel(codigo_personal);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_surplus_codubi ON surplus(codigo_ubicacion);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_outbox_mut_status ON sync_mutations_outbox(status);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_asset_photos_codint ON asset_photos(codigo_interno);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_asset_photos_assetid ON asset_photos(asset_id);")
+
+        # -------------------------------------------------------------
+        # 5. MIGRAR TABLAS FÍSICAS ANTIGUAS Y CREAR VISTAS + TRIGGERS 1:1
+        # -------------------------------------------------------------
+        _migrate_legacy_tables_to_server_tables(cursor)
+        _create_compatibility_views_and_triggers(cursor)
+
+        cursor.execute(
+            "INSERT OR REPLACE INTO app_config (key, value) VALUES ('db_schema_version', ?)",
+            (CURRENT_SCHEMA_VERSION,),
+        )
+    else:
+        # Ruta ultrarrápida en arranques posteriores: solo reconciliar conteo si hubo carga directa
+        _migrate_legacy_tables_to_server_tables(cursor)
 
     # -------------------------------------------------------------
     # 6. USUARIO POR DEFECTO PARA ACCESO SIN CONEXIÓN (user / user)

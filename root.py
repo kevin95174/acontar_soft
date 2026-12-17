@@ -61,8 +61,13 @@ def main():
     print(f"✓ Sincronización inicial previa: {sync_realizado}")
 
     # 5. Iniciar Interfaz Tkinter
+    from utils.brand_theme import instalar_acento_global_toplevel, aplicar_acento_ventana, aplicar_estilos_opcion4
+    instalar_acento_global_toplevel(altura=2)
+
     root = tk.Tk()
     root.title("Acontar Especialistas Contables  AEC S.A.C.")
+    aplicar_acento_ventana(root, altura=2)
+    aplicar_estilos_opcion4(root)
 
     # Cargar ícono de la aplicación
     icon_path = resource_path(os.path.join("img", "favicon.ico"))

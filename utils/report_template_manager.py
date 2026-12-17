@@ -550,13 +550,15 @@ class ReportTemplateManager:
                 target_idx = mapa_indices.get(campo_id, None)
 
                 if target_idx == "SPECIAL_DETALLES":
-                    marca = 'MARCA: ' + str(norm_row[4]) if len(norm_row) > 4 and norm_row[4] else ''
-                    modelo = 'MODELO: ' + str(norm_row[5]) if len(norm_row) > 5 and norm_row[5] else ''
-                    serie = 'SERIE: ' + str(norm_row[6]) if len(norm_row) > 6 and norm_row[6] else ''
-                    color = 'COLOR: ' + str(norm_row[7]) if len(norm_row) > 7 and norm_row[7] else ''
-                    tipo = 'TIPO: ' + str(norm_row[8]) if len(norm_row) > 8 and norm_row[8] else ''
-                    dimension = 'DIMENSIÓN: ' + str(norm_row[9]) if len(norm_row) > 9 and norm_row[9] else ''
-                    detalles = ' - '.join(filter(None, [marca, modelo, serie, color, tipo, dimension]))
+                    from utils.pdf_utils import limpiar_detalles_tecnicos_bn
+                    detalles = limpiar_detalles_tecnicos_bn(
+                        marca=norm_row[4] if len(norm_row) > 4 else "",
+                        modelo=norm_row[5] if len(norm_row) > 5 else "",
+                        serie=norm_row[6] if len(norm_row) > 6 else "",
+                        color=norm_row[7] if len(norm_row) > 7 else "",
+                        tipo=norm_row[8] if len(norm_row) > 8 else "",
+                        dimension=norm_row[9] if len(norm_row) > 9 else "",
+                    )
                     fila.append(detalles)
                 elif target_idx == 0 and campo_id == "item":
                     fila.append(str(idx))
