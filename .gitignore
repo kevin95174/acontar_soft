@@ -27,3 +27,17 @@ labels/
 **/*.pdf
 *.rar
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Cachés, logs y estado local de herramientas
+error_startup.log
+fotos_modificadas/
+.ultimo_ordenamiento_pdf_undo.json
+.pdf_ocr_cache.sqlite*
+.pdf_category_rules.txt
+.pdf_title_zones.json
+.skip_duplicate_photos.txt
